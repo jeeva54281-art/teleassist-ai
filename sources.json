@@ -1,0 +1,90 @@
+[
+ {
+  "id": "TRAI-MNP",
+  "title": "Mobile Number Portability FAQs",
+  "publisher": "TRAI",
+  "provider": "All",
+  "category": "SIM & portability",
+  "url": "https://trai.gov.in/faqcategory/mobile-number-portability",
+  "checked": "2026-12-05",
+  "text": "What is Mobile Number Portability (MNP)?\nMobile Number Portability lets a subscriber keep their mobile number when they move from one telecom operator to another, irrespective of the mobile technology.\n\nWhen is a Unique Porting Code (UPC) allotted?\nAn 8-digit Unique Porting Code (UPC) is sent by SMS only if the request meets these conditions: the number has been active on the current network for more than 90 days; dues for issued postpaid bills are cleared; no change of ownership is in process; the number is not sub-judice or barred by a court; corporate numbers have an authorisation letter, with no more than 100 numbers ported at once from one donor operator; there are no pending contractual obligations under the exit clause; and seven days have passed since any SIM swap or replacement. If any condition is not met, the UPC request is rejected and the reason is sent by SMS.\n\nWhat is the procedure for porting a mobile number?\nStep 1: Send an SMS with the word PORT, a space and the 10-digit mobile number to 1900. The UPC is received by SMS from 1901.\nStep 2: Visit a point of sale of the new (recipient) operator, submit the porting application form with the UPC, pay the charges and complete KYC.\nStep 3: Collect the new SIM. A confirmation SMS gives a 24-hour window to withdraw the request.\nStep 4: Porting is completed within 3 working days within the same Licensed Service Area (LSA), 5 working days between LSAs or for corporate numbers, and up to 15 working days in Jammu & Kashmir, Assam and the North East. Porting happens at night, with no more than 4 hours without service.\nStep 5: Insert the new SIM. The number becomes active on the new network after verification.\n\nCan a porting request be rejected?\nIndividual porting requests with a valid UPC submitted within its validity are not rejected. Corporate requests can be rejected if the authorisation letter is missing or invalid.\n\nHow can a porting request be withdrawn?\nA request can be withdrawn within 24 hours by sending an SMS with the word CANCEL and the 10-digit mobile number to 1900. Porting charges are not refunded.\n\nHow long is a UPC valid?\nA UPC is valid for 4 days in most service areas and 30 days in Jammu & Kashmir, Assam and the North East. The day the UPC is generated is not counted.\n\nWhat are the porting charges?\nThe recipient operator may charge up to Rs 6.46 per porting request.\n\nHow is the subscriber kept informed?\nThe subscriber receives SMS notifications at each stage: submission, withdrawal, the porting schedule, deactivation by the donor operator and activation by the new operator.\n\nWhat happens to prepaid balance and postpaid deposits?\nAny unspent prepaid balance lapses when the number is ported. For postpaid connections, the donor operator refunds any refundable deposits or payments to the subscriber.",
+  "content_type": "notes"
+ },
+ {
+  "id": "TRAI-GRV",
+  "title": "Redressal of Consumer Grievances FAQs",
+  "publisher": "TRAI",
+  "provider": "All",
+  "category": "Consumer rights & complaints",
+  "url": "https://www.trai.gov.in/faqcategory/redressal-consumer-grievances",
+  "checked": "2026-12-05",
+  "text": "How quickly must a connection be closed?\nThe service provider must close the connection within 7 working days of the subscriber's request. Closure cannot be withheld because of pending dues, and no billing can occur after that period. Security deposits must be refunded within 45 days, otherwise the provider owes interest at 10% per year for the delay.\n\nHow quickly must a billing complaint be resolved?\nBilling or charging complaints must be resolved within 4 weeks. Any resulting credit, waiver or adjustment must be applied to the customer's account within one week of resolution.\n\nWhat if a wireline fault is not repaired?\nFor wireline access and wireline broadband, if a fault is repaired after 3 working days, the customer is compensated. Postpaid subscribers receive a proportional rent rebate on the next bill. Prepaid subscribers receive an extension of tariff validity by the number of days the fault was pending.\n\nHow long does the Appellate Authority take?\nThe Appellate Authority must dispose of an appeal within 39 days of filing, after consulting an Advisory Committee that includes a TRAI-registered Consumer Advocacy Group representative.\n\nWhen must an appeal be filed?\nAn appeal must be filed within 30 days after the time limit for redressal by the complaint centre expires. The Appellate Authority may still accept an appeal filed later.\n\nWhat if I am not satisfied with the call centre's resolution?\nThe subscriber should appeal to the service provider's Appellate Authority. There is no fee. Contact details are on the provider's website, and appeals can also be lodged by dialling the toll-free number 198.\n\nHow quickly must the call centre resolve complaints?\nUnder the Quality of Service regulations, fault or service disruption complaints should be rectified within 3 days, and other complaints within 7 days, where no other parameter is prescribed.\n\nDoes TRAI handle individual complaints?\nTRAI does not handle individual consumer complaints under the TRAI Act, 1997. Under the Telecom Consumers Protection Regulations, 2012, subscribers use the two-tier mechanism: the provider's complaint centre first, then its Appellate Authority.",
+  "content_type": "notes"
+ },
+ {
+  "id": "TRAI-CMP",
+  "title": "Consumer Complaint FAQs",
+  "publisher": "TRAI",
+  "provider": "All",
+  "category": "Consumer rights & complaints",
+  "url": "https://www.trai.gov.in/faqcategory/complaint",
+  "checked": "2026-12-05",
+  "text": "What is the role of TRAI in consumer complaints?\nTelecom service providers must run a two-tier complaint redressal system. Consumers first complain to the provider's complaint centre and can then appeal to the provider's Appellate Authority. TRAI does not handle individual consumer complaints.\n\nWhere do I register a complaint?\nComplaints are registered at the complaint centre of the relevant telecom service provider. TRAI publishes a directory of complaint centres.\n\nWhat happens after I register a complaint?\nThe complaint centre registers the complaint and sends an SMS with a docket number, the date and time of registration and the expected time of resolution.\n\nWhat is the time limit for resolving a complaint?\nProviders must resolve complaints within the time set under the Quality of Service regulations. If no time is specified there, the limit is three days.\n\nWill I be told when the complaint is resolved?\nOnce action is taken, the provider informs the consumer by SMS, email or post, including how to appeal.\n\nWhat if the complaint is not resolved satisfactorily?\nIf the complaint is unresolved, rejected or not acknowledged within the set period, the consumer can appeal to the provider's Appellate Authority.\n\nWhat is the deadline for an appeal?\nAppeals must be filed within 30 days after the complaint centre's time limit expires. The Appellate Authority may accept a late appeal within three months if there was sufficient cause.\n\nHow long does the Appellate Authority take to decide?\nThe Appellate Authority aims to dispose of an appeal within about 39 days from filing.",
+  "content_type": "notes"
+ },
+ {
+  "id": "AIRTEL-ESIM",
+  "title": "How to activate your Airtel eSIM",
+  "publisher": "Airtel",
+  "provider": "Airtel",
+  "category": "SIM & portability",
+  "url": "https://airtel.in/esim",
+  "checked": "2026-12-05",
+  "text": "How do I convert my Airtel SIM to an eSIM?\nStep 1: In the Airtel Thanks app, log in with the number you want to convert, go to Home, scroll to Shortcuts and tap 'upgrade to eSIM'. Choose whether the eSIM is for this device or another device, then enter the 32-digit EID.\nStep 2: Enter the OTP sent to your registered Airtel number.\nStep 3: Airtel calls about 10 minutes after you submit the request. Confirm the request on the call.\nStep 4: Download the eSIM profile from your phone's settings (steps vary by phone brand). Activation takes up to about 2 hours after the download. Then enable the eSIM profile, remove the physical SIM and restart the phone.\n\nWhat are the requirements and conditions?\nThe device must support eSIM. The request must be configured on the device within 4 hours or it is cancelled; the physical SIM keeps working until then. SMS, including OTPs, is barred for 24 hours after the request completes. Do not delete the eSIM profile from your phone's settings, or you will lose calls and data. Do not share your EID.\n\nHow do I find my EID?\nDial *#06#, or check the phone's settings. On an iPhone it is under Settings > General > About. On Android it is usually under About phone > Status information.\n\nWhere can I get help?\nFor a lost eSIM device, converting back to a physical SIM or a new connection, visit an Airtel Store with photo ID.",
+  "content_type": "notes"
+ },
+ {
+  "id": "VI-ESIM",
+  "title": "How to convert a Vi SIM to eSIM",
+  "publisher": "Vi (Vodafone Idea)",
+  "provider": "Vi",
+  "category": "SIM & portability",
+  "url": "https://www.myvi.in/blog/how-to-convert-vi-sim-to-esim",
+  "checked": "2026-12-05",
+  "text": "Who can get a Vi eSIM?\nExisting Vi customers can activate an eSIM at no extra cost. A registered email ID is needed because the QR code is sent there. Through the Vi App, eSIM activation is available for postpaid only; the SMS method works for prepaid and postpaid. A stable Wi-Fi connection is needed before downloading the profile.\n\nHow do I convert a Vi SIM to eSIM by SMS?\nStep 1: Send eSIM <space> EID <space> device type <space> email ID to 199 from your Vi number. Use 2 as the device type for Android and 1 for iOS.\nStep 2: Reply ESIMY to 199 to confirm.\nStep 3: Complete the automated consent call.\nStep 4: You receive a final SMS, and the QR code is sent to your registered email.\nStep 5: On the phone, go to the mobile network settings, choose to download a SIM, and scan the QR code from the email.\n\nHow do I convert a Vi SIM to eSIM in the Vi App (postpaid only)?\nGo to Help > Raise a Service Request > Activate eSIM. Select your device type and whether it is the same or another device. Enter the 32-digit EID (an incorrect EID can cause activation to fail). Verify the OTP sent to your registered number. After 15 minutes, download the profile from the device notification or scan the QR code sent to your email. After activation, remove the physical SIM and restart the device.",
+  "content_type": "notes"
+ },
+ {
+  "id": "JIO-ESIM",
+  "title": "How to activate a Jio eSIM",
+  "publisher": "Jio",
+  "provider": "Jio",
+  "category": "SIM & portability",
+  "url": "https://www.jio.com/jcms/esim/activate",
+  "checked": "2026-12-05",
+  "text": "How do I activate a Jio eSIM?\nChoose your device type (smartphone, smartwatch or tablet), then your brand and model; the activation process varies by device. The device must support eSIM. Connect the device to Wi-Fi or a hotspot to receive the eSIM profile notification, then install the eSIM profile on the device to use the services. The Jio eSIM request is processed instantly, but services work only after the profile is installed. After an upgrade you receive a notification from Jio and an eSIM profile notification on the device.\n\nWhat if I deleted my Jio eSIM profile?\nIf the Jio eSIM profile was deleted and there is no network signal, visit the nearest Jio store with the device and Aadhaar or another valid proof of identity to activate it again.",
+  "content_type": "notes"
+ },
+ {
+  "id": "JIO-INTERNET",
+  "title": "Jio mobile internet settings FAQs",
+  "publisher": "Jio",
+  "provider": "Jio",
+  "category": "Network & connectivity",
+  "url": "https://jio.com/help/faq/mobile/services/high-speed-internet/do-i-need-to-set-my-phone-to-any-specific-settings-inorder-to-access-internet",
+  "checked": "2026-12-05",
+  "text": "What settings do I need to access the internet on Jio?\nOn Android phones: insert the SIM in an LTE-enabled slot, make sure internet traffic is routed through the Jio SIM, set the network mode to LTE/4G, turn on mobile data and make sure no data limit is applied. If roaming, keep data roaming turned on. On Apple phones, make sure mobile data is turned on.",
+  "content_type": "notes"
+ },
+ {
+  "id": "JIO-APN",
+  "title": "How do I set the APN on my smartphone to JioNet?",
+  "publisher": "Jio",
+  "provider": "Jio",
+  "category": "Network & connectivity",
+  "url": "https://www.jio.com/help/faq/mobile/services/high-speed-internet/how-do-i-set-the-apn-on-my-smartphone-to-jionet",
+  "checked": "2026-12-05",
+  "text": "How do I set the APN to JioNet? to JioNet?\nOn Android: open Settings, go to Mobile Networks, then Access Point Names, and reset the APNs to default. Alternatively, create a new APN, set both the Name and APN fields to JioNet, and save. Apple devices detect the APN and configure internet access automatically.",
+  "content_type": "notes"
+ }
+]

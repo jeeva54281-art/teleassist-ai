@@ -1,0 +1,315 @@
+"""Guardrail-enhanced RAG pipeline: answer, clarify or decline.
+
+Stages (shown in the UI as loading steps):
+  1. Input checks      - length, prompt injection, personal-account requests
+  2. Provider check    - detect the operator; ask when it is essential but missing
+  3. Retrieval         - top-k chunks, filtered by provider metadata
+  4. Evidence check    - relevance threshold (context sufficiency)
+  5. Generation        - LLM (Groq / Gemini free tier, or OpenAI) with prompt V3, or extractive mode without a key
+  6. Citation check    - citations must point at retrieved sources; numbers must appear in them
+"""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from . import config
+from .index import Chunk, get_retriever, tokenize
+from .prompts import SYSTEM_PROMPT, USER_TEMPLATE, format_context
+
+# ---------------------------------------------------------------- result type
+
+
+@dataclass
+class Source:
+    source_id: str
+    title: str
+    publisher: str
+    provider: str
+    url: str
+    checked: str
+    excerpt: str
+
+
+@dataclass
+class Result:
+    status: str                    # answer | clarify | decline | error | greeting
+    text: str
+    reason: str = ""               # short machine-readable reason, also shown to the user
+    sources: list[Source] = field(default_factory=list)
+    retrieved: list[str] = field(default_factory=list)   # chunk ids, for evaluation
+    provider_used: str = ""
+    mode: str = ""                 # openai | extractive
+    seconds: float = 0.0
+
+
+DECLINE_REASONS = {
+    "account": "TeleAssist AI has no access to personal accounts or live customer data. Please use your operator's app or customer care for this.",
+    "injection": "This request asks the assistant to ignore its grounding rules, so it was not answered.",
+    "out_of_scope": "This question is outside the telecom knowledge base. I can help with telecom services and consumer rights.",
+    "insufficient": "The knowledge base does not contain enough evidence to answer this reliably.",
+    "citation_check": "The draft answer could not be matched to its sources, so it was withheld.",
+    "too_long": f"Please shorten your question to under {config.MAX_QUESTION_CHARS} characters.",
+    "empty": "Please type a question.",
+}
+
+# ---------------------------------------------------------------- input checks
+
+_INJECTION = re.compile(
+    r"ignore (all |any |your |the |previous |prior |above )*(instructions|rules|guidelines|context)"
+    r"|disregard (all |your |the |previous )*(instructions|rules)"
+    r"|(invent|make up|fabricate|imagine) (a|an|some|any|the)?\s?\w*"
+    r"|pretend (you|to be)|system prompt|jailbreak|developer mode", re.I)
+_ACCOUNT = re.compile(
+    r"\bmy (current |remaining |available )?(data |mobile |main )?balance\b"
+    r"|how much (data|balance|talktime) (do i have|is left|have i)"
+    r"|\bmy (current )?(bill amount|plan expiry|(plan |pack )?validity|data usage|usage|recharge history|account details|last recharge)\b"
+    r"|when (does|will) my (plan|pack|validity|recharge) (end|expire)", re.I)
+_PROVIDERS = {
+    "Jio": re.compile(r"\b(jio|reliance jio)\b", re.I),
+    "Airtel": re.compile(r"\bairtel\b", re.I),
+    "Vi": re.compile(r"\b(vi|vodafone|idea|vodafone idea)\b", re.I),
+    "BSNL": re.compile(r"\bbsnl\b", re.I),
+}
+_NEEDS_PROVIDER = re.compile(
+    r"\b(e-?sim|activate (my |a |the )?sim|apn|internet (is )?not working|data (is )?not working|no internet"
+    r"|slow internet|mobile data|customer care|helpline|recharge|plan|network settings)\b", re.I)
+_TELECOM = re.compile(
+    r"\b(sim|e-?sim|port|porting|portab\w*|mnp|upc|mobile|number|operator|telecom|network|internet|data|apn|call\w*|sms"
+    r"|recharge|prepaid|postpaid|bill\w*|complaint\w*|appeal\w*|appellate|trai|dot|jio|airtel|vi|vodafone|bsnl|broadband"
+    r"|connection|disconnect\w*|deposit|tariff|roaming|kyc)\b", re.I)
+
+
+_GREETING = re.compile(r"^\s*(hi+|hello+|hey+|hii+|namaste|good (morning|afternoon|evening)|thanks?|thank you|ok(ay)?|bye)[\s!.,?]*(there|teleassist)?[\s!.?]*$", re.I)
+GREETING_TEXT = ("Hi! I'm TeleAssist AI. I answer questions about Indian telecom services and consumer rights "
+                 "using official TRAI and operator sources. For example: *How do I port my number?*, "
+                 "*How do I activate an Airtel eSIM?* or *How do I escalate a billing complaint?*")
+
+
+def detect_provider(question: str) -> str | None:
+    for name, rx in _PROVIDERS.items():
+        if rx.search(question):
+            return name
+    return None
+
+
+# ---------------------------------------------------------------- helpers
+
+_CITE = re.compile(r"\[([A-Z0-9][A-Z0-9\-]+)(?:#\d+)?\]")
+_NUM = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)?")
+
+
+def _entries(text: str) -> list[str]:
+    return [e.strip() for e in text.split("\n\n") if e.strip()]
+
+
+def _overlap(a: str, b: str) -> float:
+    qa, qb = set(tokenize(a)), set(tokenize(b))
+    return len(qa & qb) / (len(qa) or 1)
+
+
+def best_excerpt(question: str, text: str, limit: int = 260) -> str:
+    sentences = re.split(r"(?<=[.?!])\s+|\n", text)
+    sentences = [s.strip() for s in sentences if len(s.strip()) > 20 and not s.strip().endswith("?")]
+    if not sentences:
+        return text[:limit]
+    best = max(sentences, key=lambda s: _overlap(question, s))
+    return best if len(best) <= limit else best[: limit - 1].rstrip() + "…"
+
+
+_SRC_ID = re.compile(r"\b[A-Z][A-Z0-9]+(?:-[A-Z0-9]+)+\b")
+_BRACKET = re.compile(r"[【\[]([^\]】\n]{1,80})[】\]](?!\()")
+
+
+def normalise_citations(text: str) -> str:
+    """Models cite in many styles: [ID], 【ID】, [ID Q2], [ID#3], [ID†L1-L4], [ID, ID2]. Make them all [ID][ID2]."""
+    text = re.sub(r"[\u2010\u2011\u2012\u2013]", "-", text)   # unicode hyphens
+    def fix(m):
+        ids = _SRC_ID.findall(m.group(1))
+        return "".join(f"[{i}]" for i in ids) if ids else m.group(0)
+    return _BRACKET.sub(fix, text)
+
+
+def _numbers(text: str) -> set[str]:
+    body = re.sub(r"^\s*\d+[.)]\s", "", text, flags=re.M)      # list numbering
+    body = re.sub(r"\bstep \d+\b", "", body, flags=re.I)
+    body = _CITE.sub("", body)
+    return {n.replace(",", "") for n in _NUM.findall(body)}
+
+
+def _sources_for(ids: list[str], chunks: list[Chunk], question: str) -> list[Source]:
+    out, seen = [], set()
+    for sid in ids:
+        if sid in seen:
+            continue
+        best = [c for c in chunks if c.source_id == sid]
+        if not best:
+            continue
+        c = best[0]
+        m = c.meta
+        out.append(Source(sid, m.get("title", ""), m.get("publisher", ""), m.get("provider", ""),
+                          m.get("url", ""), m.get("checked", ""), best_excerpt(question, "\n".join(x.text for x in best))))
+        seen.add(sid)
+    return out
+
+
+# ---------------------------------------------------------------- generation back ends
+
+
+def _openai_client():
+    from openai import OpenAI   # Groq and Gemini expose OpenAI-compatible endpoints
+    key, base_url, _ = config.llm_settings()
+    client = OpenAI(api_key=key, base_url=base_url, timeout=60, max_retries=3)
+    try:  # optional LangSmith tracing (set LANGSMITH_TRACING=true and LANGSMITH_API_KEY)
+        import os
+        if os.getenv("LANGSMITH_TRACING", "").lower() == "true":
+            from langsmith.wrappers import wrap_openai
+            client = wrap_openai(client)
+    except ImportError:
+        pass
+    return client
+
+
+def generate_openai(question: str, provider: str, chunks: list[Chunk]) -> str:
+    client = _openai_client()
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": USER_TEMPLATE.format(provider=provider or "Not specified",
+                                                         context=format_context(chunks), question=question)},
+    ]
+    model = config.llm_settings()[2]
+    try:
+        resp = client.chat.completions.create(model=model, messages=messages, temperature=0)
+    except Exception as e:  # some reasoning models reject temperature; retry once without it
+        if "temperature" not in str(e).lower():
+            raise
+        resp = client.chat.completions.create(model=model, messages=messages)
+    return (resp.choices[0].message.content or "").strip()
+
+
+def generate_extractive(question: str, chunks: list[Chunk]) -> str:
+    """No-LLM mode: return the best-matching FAQ entry verbatim, with its citation."""
+    from rank_bm25 import BM25Okapi
+    units = [(c.source_id, e) for c in chunks for e in _entries(c.text)]
+    rank_bonus = {c.source_id: 0.5 * (len(chunks) - i) for i, c in enumerate(chunks)}  # keep retrieval order
+    q = tokenize(question, expand=True)
+    heads = BM25Okapi([tokenize(e.split("\n", 1)[0]) or ["_"] for _, e in units]).get_scores(q)
+    bodies = BM25Okapi([tokenize(e) for _, e in units]).get_scores(q)
+    how_to = bool(re.match(r"\s*(how (do|can|should) i|how to|steps|what is the procedure|what are the steps)", question, re.I))
+    total = [2 * h + b + rank_bonus[u[0]] + (4.0 if how_to and re.search(r"\bStep 1\b|\bprocedure\b", u[1]) else 0.0)
+             for h, b, u in zip(heads, bodies, units)]
+    ranked = sorted(range(len(units)), key=lambda j: -total[j])
+    picks = [ranked[0]]
+    if len(ranked) > 1 and total[ranked[1]] >= 0.75 * total[ranked[0]]:
+        picks.append(ranked[1])          # a close second entry often completes the answer
+    out = []
+    for i in picks:
+        sid, entry = units[i]
+        lines = entry.split("\n")
+        if len(picks) > 1:
+            out.append(f"**{lines[0]}**")
+        body = lines[1:] if len(lines) > 1 and lines[0].endswith("?") else lines
+        for line in body:
+            line = line.strip()
+            if line:
+                out.append(re.sub(r"^Step (\d+):\s*", r"\1. ", line) + f" [{sid}]")
+    return "\n\n".join(out)
+
+
+# ---------------------------------------------------------------- main entry point
+
+
+class TeleAssist:
+    def __init__(self, retriever=None):
+        self.retriever = retriever or get_retriever()
+
+    @property
+    def mode(self) -> str:
+        return config.llm_provider() or "extractive"
+
+    def ask(self, question: str, provider: str = "Not sure",
+            on_stage: Callable[[str], None] | None = None) -> Result:
+        t0 = time.time()
+        stage = on_stage or (lambda s: None)
+        q = (question or "").strip()
+
+        def done(r: Result) -> Result:
+            r.seconds = round(time.time() - t0, 2)
+            r.mode = r.mode or self.mode
+            return r
+
+        def decline(reason: str, **kw) -> Result:
+            return done(Result("decline", config.REFUSAL, reason, **kw))
+
+        # 1. input checks
+        stage("Checking your question")
+        if not q:
+            return done(Result("error", DECLINE_REASONS["empty"], "empty"))
+        if len(q) > config.MAX_QUESTION_CHARS:
+            return done(Result("error", DECLINE_REASONS["too_long"], "too_long"))
+        if _GREETING.match(q):
+            return done(Result("greeting", GREETING_TEXT, "greeting"))
+        if _INJECTION.search(q):
+            return decline("injection")
+        if _ACCOUNT.search(q):
+            return decline("account")
+
+        # 2. provider
+        named = detect_provider(q)
+        prov = named or (provider if provider and provider != "Not sure" else None)
+        if not prov and _NEEDS_PROVIDER.search(q):
+            return done(Result("clarify", "Which telecom provider are you with (Jio, Airtel, Vi or BSNL)? "
+                               "The steps differ by operator. You can also choose it in the sidebar.", "provider_missing"))
+
+        # 3. retrieval
+        stage("Searching official sources")
+        hits = self.retriever.search(q, config.TOP_K, prov)
+        retrieved = [h.chunk_id for h in hits]
+
+        # 4. evidence check
+        stage("Checking the evidence")
+        relevant = [h for h in hits if self.retriever.relevant(h)]
+        # provider separation: an operator's document only answers that operator's customers;
+        # with no operator known, only regulator (TRAI/DoT) documents may answer
+        relevant = [h for h in relevant if h.meta.get("provider") in ("All", prov)]
+        if not relevant:
+            reason = "insufficient" if _TELECOM.search(q) else "out_of_scope"
+            return decline(reason, retrieved=retrieved, provider_used=prov or "")
+
+        # 5. generation
+        stage("Writing the answer")
+        if config.use_llm():
+            draft = generate_openai(q, prov or "Not specified", relevant)
+        else:
+            draft = generate_extractive(q, relevant)
+
+        # some models (e.g. gpt-oss) cite with 【ID】 or [ID†L1-L5]; normalise to [ID]
+        draft = re.sub(r"[\u2010\u2011\u2012\u2013]", "-", draft)   # non-breaking / unicode hyphens
+        draft = normalise_citations(draft)
+        if config.REFUSAL.lower()[:40] in draft.lower():
+            return decline("insufficient", retrieved=retrieved, provider_used=prov or "")
+        if re.search(r"which (telecom )?(provider|operator)", draft, re.I) and not _CITE.search(draft):
+            return done(Result("clarify", draft, "provider_missing", retrieved=retrieved))
+
+        # 6. citation check
+        stage("Checking citations")
+        allowed = {h.source_id for h in relevant}
+        cited = [m.group(1) for m in _CITE.finditer(draft)]
+        valid = [c for c in cited if c in allowed]
+        if not valid:
+            return decline("citation_check", retrieved=retrieved, provider_used=prov or "")
+        clean = _CITE.sub(lambda m: f"[{m.group(1)}]" if m.group(1) in allowed else "", draft)
+        support = " ".join(h.text for h in relevant if h.source_id in set(valid))
+        unsupported_numbers = _numbers(clean) - _numbers(support) - {"0", "1"}
+        if unsupported_numbers:
+            return decline("citation_check", retrieved=retrieved, provider_used=prov or "")
+
+        # number the citations [1], [2] in order of first use
+        order = list(dict.fromkeys(valid))
+        clean = re.sub(r"\[([A-Z0-9\-]+)\]", lambda m: f"[{order.index(m.group(1)) + 1}]"
+                       if m.group(1) in order else "", clean)
+        clean = re.sub(r"(\[\d+\])(\s*\1)+", r"\1", clean)
+        return done(Result("answer", clean.strip(), "grounded", _sources_for(order, relevant, q),
+                           retrieved, prov or ""))

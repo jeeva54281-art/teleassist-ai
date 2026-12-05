@@ -1,0 +1,12 @@
+streamlit>=1.40
+openai>=1.40
+chromadb>=0.5
+tiktoken>=0.7
+rank-bm25>=0.2.2
+requests>=2.31
+beautifulsoup4>=4.12
+python-dotenv>=1.0
+
+# optional: pip install langsmith   (tracing, see README)
+# newer sqlite for Chroma on Streamlit Cloud (Linux only)
+pysqlite3-binary; sys_platform == "linux"
