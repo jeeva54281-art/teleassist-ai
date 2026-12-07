@@ -51,6 +51,7 @@ DECLINE_REASONS = {
     "out_of_scope": "I only answer questions about Indian mobile telecom services: SIM and eSIM, number porting, network and internet problems, billing and recharge complaints, and consumer rights under TRAI.",
     "insufficient": "The knowledge base does not contain enough evidence to answer this reliably.",
     "provider_gap": "My official sources for this provider do not cover this yet, so I've linked the operator's own support page. Regulator (TRAI) topics such as porting, complaints, refunds and appeals work for every provider.",
+    "other_provider": "This operator or service is not in my official knowledge base, so I've linked its official website instead of guessing.",
     "citation_check": "The draft answer could not be matched to its sources, so it was withheld.",
     "too_long": f"Please shorten your question to under {config.MAX_QUESTION_CHARS} characters.",
     "empty": "Please type a question.",
@@ -80,7 +81,8 @@ _NEEDS_PROVIDER = re.compile(
 _TELECOM = re.compile(
     r"\b(sim|e-?sim|port|porting|portab\w*|mnp|upc|mobile|number|operator|telecom|network|internet|data|apn|call\w*|sms"
     r"|recharge|prepaid|postpaid|bill\w*|complaint\w*|appeal\w*|appellate|trai|dot|jio|airtel|vi|vodafone|bsnl|broadband"
-    r"|connection|disconnect\w*|deposit|tariff|roaming|kyc)\b", re.I)
+    r"|connection|disconnect\w*|deposit|tariff|roaming|kyc|fib(er|re)|satellite|volte|vowifi|5g|4g"
+    r"|mtnl|starlink|act fibernet|excitel|hathway|tata play)\b", re.I)
 
 
 # requests that mention telecom words but are not a telecom support problem
@@ -106,6 +108,26 @@ OFFICIAL_HELP = {
 }
 GENERAL_NOTE = ("Not selected. Give the general steps that the operators' documents below have in common, "
                "naming the operator when a step applies to only one of them. Do not ask which provider; the app will ask.")
+TRAI_PROVIDER_LIST = "https://trai.gov.in/consumer-info/telecom/service-provider-list"
+# operators and services outside the knowledge base: send the user to the official website
+OTHER_OPERATORS = {
+    "MTNL": (re.compile(r"\bmtnl\b", re.I), None),
+    "Starlink": (re.compile(r"\bstarlink\b", re.I), "https://www.starlink.com/in"),
+    "ACT Fibernet": (re.compile(r"\bact (fibernet|broadband)\b", re.I), "https://www.actcorp.in/"),
+    "Excitel": (re.compile(r"\bexcitel\b", re.I), "https://www.excitel.com/"),
+    "Hathway": (re.compile(r"\bhathway\b", re.I), "https://www.hathway.com/"),
+    "Tata Play": (re.compile(r"\btata (play|sky)\b", re.I), "https://www.tataplay.com/"),
+}
+
+
+def other_operator_text(name: str) -> str:
+    url = OTHER_OPERATORS[name][1]
+    text = f"I don't have official pages for **{name}** in my knowledge base, so I can't answer this reliably. "
+    text += (f"Please check {name}'s official website: [{url}]({url}). " if url
+             else f"Please contact {name} through its official channels. ")
+    return text + f"Contact details for every licensed telecom operator are on [TRAI's service provider list]({TRAI_PROVIDER_LIST})."
+
+
 ASK_PROVIDER = ("**Which telecom provider are you with: Jio, Airtel, Vi or BSNL?** "
                 "Choose it in the sidebar and I'll give you that operator's exact steps.")
 
@@ -113,7 +135,8 @@ ASK_PROVIDER = ("**Which telecom provider are you with: Jio, Airtel, Vi or BSNL?
 def help_links(prov: str | None = None) -> str:
     if prov in OFFICIAL_HELP:
         return f"For {prov}-specific help, please use {prov}'s official support page: [{OFFICIAL_HELP[prov]}]({OFFICIAL_HELP[prov]})"
-    return "Official support pages: " + " · ".join(f"[{p}]({u})" for p, u in OFFICIAL_HELP.items())
+    return ("Official support pages: " + " · ".join(f"[{p}]({u})" for p, u in OFFICIAL_HELP.items())
+            + f" · [Other operators (TRAI list)]({TRAI_PROVIDER_LIST})")
 
 
 def detect_provider(question: str) -> str | None:
@@ -269,7 +292,10 @@ class TeleAssist:
             return r
 
         def decline(reason: str, **kw) -> Result:
-            return done(Result("decline", config.REFUSAL, reason, **kw))
+            text = config.REFUSAL
+            if reason in ("insufficient", "citation_check"):   # point to where the answer can be found
+                text += "\n\n" + help_links(kw.get("provider_used") or None)
+            return done(Result("decline", text, reason, **kw))
 
         # 1. input checks
         stage("Checking your question")
@@ -289,6 +315,7 @@ class TeleAssist:
 
         # 2. provider
         named = detect_provider(q)
+        other = None if named else next((n for n, (rx, _) in OTHER_OPERATORS.items() if rx.search(q)), None)
         prov = named or (provider if provider and provider != "Not sure" else None)
         # with no provider chosen, operator-specific questions get the steps common to all operators,
         # followed by a request to pick the provider
@@ -324,6 +351,11 @@ class TeleAssist:
                    and (not terms or any(t in h.text.lower().replace("e-sim", "esim") for t in terms))]
             if not own:
                 relevant = []
+        if other:   # an operator outside the knowledge base: only regulator (TRAI) rules may answer
+            relevant = [h for h in relevant if h.meta.get("provider") == "All"]
+            if not relevant or _NEEDS_PROVIDER.search(q):
+                return done(Result("decline", other_operator_text(other), "other_provider", retrieved=retrieved))
+            general = False
         if not relevant:
             if not _TELECOM.search(q):
                 return decline("out_of_scope", retrieved=retrieved, provider_used=prov or "")
