@@ -296,31 +296,54 @@ class TeleAssist:
 
         # 5. generation
         stage("Writing the answer")
-        if config.use_llm():
-            draft = generate_openai(q, prov or "Not specified", relevant)
-        else:
-            draft = generate_extractive(q, relevant)
-
-        # some models (e.g. gpt-oss) cite with 【ID】 or [ID†L1-L5]; normalise to [ID]
-        draft = re.sub(r"[\u2010\u2011\u2012\u2013]", "-", draft)   # non-breaking / unicode hyphens
-        draft = normalise_citations(draft)
-        if config.REFUSAL.lower()[:40] in draft.lower():
-            return decline("insufficient", retrieved=retrieved, provider_used=prov or "")
-        if re.search(r"which (telecom )?(provider|operator)", draft, re.I) and not _CITE.search(draft):
-            return done(Result("clarify", draft, "provider_missing", retrieved=retrieved))
-
-        # 6. citation check
-        stage("Checking citations")
         allowed = {h.source_id for h in relevant}
-        cited = [m.group(1) for m in _CITE.finditer(draft)]
-        valid = [c for c in cited if c in allowed]
-        if not valid:
-            return decline("citation_check", retrieved=retrieved, provider_used=prov or "")
-        clean = _CITE.sub(lambda m: f"[{m.group(1)}]" if m.group(1) in allowed else "", draft)
-        support = " ".join(h.text for h in relevant if h.source_id in set(valid))
-        unsupported_numbers = _numbers(clean) - _numbers(support) - {"0", "1"}
-        if unsupported_numbers:
-            return decline("citation_check", retrieved=retrieved, provider_used=prov or "")
+
+        def checked(draft: str):
+            """6. citation check: returns (clean draft, cited ids) or a decline reason string."""
+            draft = re.sub(r"[\u2010\u2011\u2012\u2013]", "-", draft)   # non-breaking / unicode hyphens
+            draft = normalise_citations(draft)   # some models cite with 【ID】 or [ID†L1-L5]
+            if config.REFUSAL.lower()[:40] in draft.lower():
+                return "insufficient"
+            cited = [m.group(1) for m in _CITE.finditer(draft)]
+            valid = [c for c in cited if c in allowed]
+            if not valid:
+                return "citation_check"
+            clean = _CITE.sub(lambda m: f"[{m.group(1)}]" if m.group(1) in allowed else "", draft)
+            support = " ".join(h.text for h in relevant if h.source_id in set(valid))
+            known = _numbers(support) | {"0", "1"}
+            if _numbers(clean) - known:
+                # drop only the lines that carry a number the sources do not contain
+                kept = [ln for ln in clean.split("\n") if not (_numbers(ln) - known)]
+                clean = "\n".join(kept)
+                valid = [m.group(1) for m in _CITE.finditer(clean) if m.group(1) in allowed]
+                if not valid or len(clean.strip()) < 40:
+                    return "citation_check"
+            return clean, valid
+
+        llm_draft = None
+        if config.use_llm():
+            try:
+                llm_draft = generate_openai(q, prov or "Not specified", relevant)
+            except Exception as e:   # answer service down or rate-limited: fall back to quoting the source
+                print(f"[teleassist] LLM call failed, using extractive answer: {e!r}")
+        if llm_draft is not None:
+            if re.search(r"which (telecom )?(provider|operator)", llm_draft, re.I) and not _CITE.search(llm_draft):
+                return done(Result("clarify", llm_draft, "provider_missing", retrieved=retrieved))
+            stage("Checking citations")
+            outcome = checked(llm_draft)
+            if outcome == "insufficient":
+                return decline("insufficient", retrieved=retrieved, provider_used=prov or "")
+            if isinstance(outcome, str):
+                print(f"[teleassist] draft failed citation check, using extractive answer: {llm_draft[:500]!r}")
+        else:
+            outcome = "no_llm"
+        if isinstance(outcome, str):
+            # the model's draft was unusable: answer with the source text itself, which always matches its source
+            outcome = checked(generate_extractive(q, relevant))
+            if isinstance(outcome, str):
+                return decline(outcome if outcome != "no_llm" else "citation_check",
+                               retrieved=retrieved, provider_used=prov or "")
+        clean, valid = outcome
 
         # number the citations [1], [2] in order of first use
         order = list(dict.fromkeys(valid))
