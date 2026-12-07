@@ -108,6 +108,8 @@ OFFICIAL_HELP = {
 }
 GENERAL_NOTE = ("Not selected. Give the general steps that the operators' documents below have in common, "
                "naming the operator when a step applies to only one of them. Do not ask which provider; the app will ask.")
+PROVIDER_NOTE = ("{p}. Write the answer for a {p} customer: say {p} wherever the documents say 'the operator', "
+                 "'the service provider' or 'your provider', and prefer {p}'s own documents over general ones.")
 TRAI_PROVIDER_LIST = "https://trai.gov.in/consumer-info/telecom/service-provider-list"
 # operators and services outside the knowledge base: send the user to the official website
 OTHER_OPERATORS = {
@@ -401,7 +403,8 @@ class TeleAssist:
         llm_draft = None
         if config.use_llm():
             try:
-                llm_draft = generate_openai(q, prov or (GENERAL_NOTE if general else "Not specified"), relevant)
+                llm_draft = generate_openai(q, (PROVIDER_NOTE.format(p=prov) if prov else
+                                                (GENERAL_NOTE if general else "Not specified")), relevant)
             except Exception as e:   # answer service down or rate-limited: fall back to quoting the source
                 print(f"[teleassist] LLM call failed, using extractive answer: {e!r}")
         if llm_draft is not None:
@@ -428,6 +431,11 @@ class TeleAssist:
         clean = re.sub(r"\[([A-Z0-9\-]+)\]", lambda m: f"[{order.index(m.group(1)) + 1}]"
                        if m.group(1) in order else "", clean)
         clean = re.sub(r"(\[\d+\])(\s*\1)+", r"\1", clean).strip()
+        if prov and not general:
+            if all(h.meta.get("provider") == "All" for h in relevant if h.source_id in order):
+                clean = (f"*These are TRAI rules, so they apply to {prov} exactly as to every operator.*\n\n" + clean)
+            if prov in OFFICIAL_HELP:
+                clean += f"\n\n**{prov} support:** [{OFFICIAL_HELP[prov]}]({OFFICIAL_HELP[prov]})"
         if general:
             clean = "**General guidance from the operators' official pages:**\n\n" + clean + "\n\n" + ASK_PROVIDER
         return done(Result("answer", clean, "general" if general else "grounded", _sources_for(order, relevant, q),
