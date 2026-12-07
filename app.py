@@ -54,7 +54,7 @@ div[data-testid="stButton"] button:hover {{ border-color:{TEAL}; color:{DEEP}; }
 """, unsafe_allow_html=True)
 
 TOPICS = [
-    ("01", "Network issues", "My Jio mobile internet is not working."),
+    ("01", "Network issues", "My mobile internet is not working."),
     ("02", "Billing & recharge", "How do I escalate an unresolved billing complaint?"),
     ("03", "SIM & portability", "How do I port my mobile number to another operator?"),
     ("04", "Consumer rights", "How long does a provider have to close my connection and refund my deposit?"),
