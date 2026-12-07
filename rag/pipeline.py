@@ -50,6 +50,7 @@ DECLINE_REASONS = {
     "injection": "This request asks the assistant to ignore its grounding rules, so it was not answered.",
     "out_of_scope": "This question is outside the telecom knowledge base. I can help with telecom services and consumer rights.",
     "insufficient": "The knowledge base does not contain enough evidence to answer this reliably.",
+    "provider_gap": "The official sources for your selected provider do not cover this yet. Regulator (TRAI) topics such as porting, complaints, refunds and appeals work for every provider.",
     "citation_check": "The draft answer could not be matched to its sources, so it was withheld.",
     "too_long": f"Please shorten your question to under {config.MAX_QUESTION_CHARS} characters.",
     "empty": "Please type a question.",
@@ -265,7 +266,9 @@ class TeleAssist:
 
         # 3. retrieval
         stage("Searching official sources")
-        hits = self.retriever.search(q, config.TOP_K, prov)
+        # add the selected operator to the search text so its own pages rank higher
+        search_q = q if (not prov or named) else f"{prov} mobile: {q}"
+        hits = self.retriever.search(search_q, config.TOP_K, prov)
         retrieved = [h.chunk_id for h in hits]
 
         # 4. evidence check
@@ -274,9 +277,22 @@ class TeleAssist:
         # provider separation: an operator's document only answers that operator's customers;
         # with no operator known, only regulator (TRAI/DoT) documents may answer
         relevant = [h for h in relevant if h.meta.get("provider") in ("All", prov)]
+        # operator-specific how-tos (eSIM, APN, internet...) must come from that operator's own pages
+        if prov and _NEEDS_PROVIDER.search(q) and not any(h.meta.get("provider") == prov for h in relevant):
+            relevant = []
         if not relevant:
-            reason = "insufficient" if _TELECOM.search(q) else "out_of_scope"
-            return decline(reason, retrieved=retrieved, provider_used=prov or "")
+            if not _TELECOM.search(q):
+                return decline("out_of_scope", retrieved=retrieved, provider_used=prov or "")
+            if prov:
+                covered = sorted({c.meta.get("title", "") for c in getattr(self.retriever, "chunks", [])
+                                  if c.meta.get("provider") == prov})
+                text = config.REFUSAL
+                if covered:
+                    text += f"\n\nFor **{prov}**, the official pages I have cover: " + "; ".join(covered) + "."
+                else:
+                    text += f"\n\nI don't have any {prov}-specific official pages yet."
+                return done(Result("decline", text, "provider_gap", retrieved=retrieved, provider_used=prov))
+            return decline("insufficient", retrieved=retrieved, provider_used="")
 
         # 5. generation
         stage("Writing the answer")
