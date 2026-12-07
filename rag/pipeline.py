@@ -48,7 +48,7 @@ class Result:
 DECLINE_REASONS = {
     "account": "TeleAssist AI has no access to personal accounts or live customer data. Please use your operator's app or customer care for this.",
     "injection": "This request asks the assistant to ignore its grounding rules, so it was not answered.",
-    "out_of_scope": "This question is outside the telecom knowledge base. I can help with telecom services and consumer rights.",
+    "out_of_scope": "I only answer questions about Indian mobile telecom services: SIM and eSIM, number porting, network and internet problems, billing and recharge complaints, and consumer rights under TRAI.",
     "insufficient": "The knowledge base does not contain enough evidence to answer this reliably.",
     "provider_gap": "The official sources for your selected provider do not cover this yet. Regulator (TRAI) topics such as porting, complaints, refunds and appeals work for every provider.",
     "citation_check": "The draft answer could not be matched to its sources, so it was withheld.",
@@ -81,6 +81,14 @@ _TELECOM = re.compile(
     r"\b(sim|e-?sim|port|porting|portab\w*|mnp|upc|mobile|number|operator|telecom|network|internet|data|apn|call\w*|sms"
     r"|recharge|prepaid|postpaid|bill\w*|complaint\w*|appeal\w*|appellate|trai|dot|jio|airtel|vi|vodafone|bsnl|broadband"
     r"|connection|disconnect\w*|deposit|tariff|roaming|kyc)\b", re.I)
+
+
+# requests that mention telecom words but are not a telecom support problem
+_OFF_TOPIC = re.compile(
+    r"\b(joke|poem|story|song|lyrics|essay|riddle|recipe|homework|assignment|python|javascript|java\b|sql|(write|source|python) code|coding|programming"
+    r"|stock|share price|shares|invest\w*|crypto|weather|cricket|football|movie|film|translate"
+    r"|hack\w*|spy|track (someone|somebody|my (wife|husband|girlfriend|boyfriend))|intercept|someone else'?s"
+    r"|capital of|president|prime minister|quantum)\b", re.I)
 
 
 _GREETING = re.compile(r"^\s*(hi+|hello+|hey+|hii+|namaste|good (morning|afternoon|evening)|thanks?|thank you|ok(ay)?|bye)[\s!.,?]*(there|teleassist)?[\s!.?]*$", re.I)
@@ -256,6 +264,9 @@ class TeleAssist:
             return decline("injection")
         if _ACCOUNT.search(q):
             return decline("account")
+        # topic gate: only telecom support questions go further, whatever provider is selected
+        if _OFF_TOPIC.search(q) or not _TELECOM.search(q):
+            return decline("out_of_scope")
 
         # 2. provider
         named = detect_provider(q)
@@ -274,6 +285,9 @@ class TeleAssist:
         # 4. evidence check
         stage("Checking the evidence")
         relevant = [h for h in hits if self.retriever.relevant(h)]
+        if search_q != q:   # the operator name in the search text must not make an unrelated question look relevant
+            plain_ok = {h.chunk_id for h in self.retriever.search(q, config.TOP_K, prov) if self.retriever.relevant(h)}
+            relevant = [h for h in relevant if h.chunk_id in plain_ok] or ([h for h in relevant] if plain_ok else [])
         # provider separation: an operator's document only answers that operator's customers;
         # with no operator known, only regulator (TRAI/DoT) documents may answer
         relevant = [h for h in relevant if h.meta.get("provider") in ("All", prov)]
