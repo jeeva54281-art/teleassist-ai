@@ -50,7 +50,7 @@ DECLINE_REASONS = {
     "injection": "This request asks the assistant to ignore its grounding rules, so it was not answered.",
     "out_of_scope": "I only answer questions about Indian mobile telecom services: SIM and eSIM, number porting, network and internet problems, billing and recharge complaints, and consumer rights under TRAI.",
     "insufficient": "The knowledge base does not contain enough evidence to answer this reliably.",
-    "provider_gap": "The official sources for your selected provider do not cover this yet. Regulator (TRAI) topics such as porting, complaints, refunds and appeals work for every provider.",
+    "provider_gap": "My official sources for this provider do not cover this yet, so I've linked the operator's own support page. Regulator (TRAI) topics such as porting, complaints, refunds and appeals work for every provider.",
     "citation_check": "The draft answer could not be matched to its sources, so it was withheld.",
     "too_long": f"Please shorten your question to under {config.MAX_QUESTION_CHARS} characters.",
     "empty": "Please type a question.",
@@ -95,6 +95,25 @@ _GREETING = re.compile(r"^\s*(hi+|hello+|hey+|hii+|namaste|good (morning|afterno
 GREETING_TEXT = ("Hi! I'm TeleAssist AI. I answer questions about Indian telecom services and consumer rights "
                  "using official TRAI and operator sources. For example: *How do I port my number?*, "
                  "*How do I activate an Airtel eSIM?* or *How do I escalate a billing complaint?*")
+
+
+# official help pages, for questions the knowledge base does not cover
+OFFICIAL_HELP = {
+    "Jio": "https://www.jio.com/help/contact-us",
+    "Airtel": "https://www.airtel.in/help",
+    "Vi": "https://www.myvi.in/help-support/faqs",
+    "BSNL": "https://www.bsnl.co.in/",
+}
+GENERAL_NOTE = ("Not selected. Give the general steps that the operators' documents below have in common, "
+               "naming the operator when a step applies to only one of them. Do not ask which provider; the app will ask.")
+ASK_PROVIDER = ("**Which telecom provider are you with: Jio, Airtel, Vi or BSNL?** "
+                "Choose it in the sidebar and I'll give you that operator's exact steps.")
+
+
+def help_links(prov: str | None = None) -> str:
+    if prov in OFFICIAL_HELP:
+        return f"For {prov}-specific help, please use {prov}'s official support page: [{OFFICIAL_HELP[prov]}]({OFFICIAL_HELP[prov]})"
+    return "Official support pages: " + " · ".join(f"[{p}]({u})" for p, u in OFFICIAL_HELP.items())
 
 
 def detect_provider(question: str) -> str | None:
@@ -271,9 +290,9 @@ class TeleAssist:
         # 2. provider
         named = detect_provider(q)
         prov = named or (provider if provider and provider != "Not sure" else None)
-        if not prov and _NEEDS_PROVIDER.search(q):
-            return done(Result("clarify", "Which telecom provider are you with (Jio, Airtel, Vi or BSNL)? "
-                               "The steps differ by operator. You can also choose it in the sidebar.", "provider_missing"))
+        # with no provider chosen, operator-specific questions get the steps common to all operators,
+        # followed by a request to pick the provider
+        general = not prov and bool(_NEEDS_PROVIDER.search(q))
 
         # 3. retrieval
         stage("Searching official sources")
@@ -290,23 +309,36 @@ class TeleAssist:
             relevant = [h for h in relevant if h.chunk_id in plain_ok] or ([h for h in relevant] if plain_ok else [])
         # provider separation: an operator's document only answers that operator's customers;
         # with no operator known, only regulator (TRAI/DoT) documents may answer
-        relevant = [h for h in relevant if h.meta.get("provider") in ("All", prov)]
+        regulator = [h for h in relevant if h.meta.get("provider") in ("All", prov)]
+        if not prov and (general or not regulator) and any(h.meta.get("provider") != "All" for h in relevant):
+            general = True      # answer from the operators' pages together, then ask for the provider
+        else:
+            relevant = regulator
         # operator-specific how-tos (eSIM, APN, internet...) must come from that operator's own pages
-        if prov and _NEEDS_PROVIDER.search(q) and not any(h.meta.get("provider") == prov for h in relevant):
-            relevant = []
+        need = _NEEDS_PROVIDER.search(q)
+        if prov and need:
+            # ...and the operator's page must actually mention the thing asked about (an eSIM page is not an APN guide)
+            terms = {t for t in re.findall(r"[a-z]+", need.group(0).lower().replace("e-sim", "esim"))
+                     if t in {"apn", "esim", "recharge", "plan"}}
+            own = [h for h in relevant if h.meta.get("provider") == prov
+                   and (not terms or any(t in h.text.lower().replace("e-sim", "esim") for t in terms))]
+            if not own:
+                relevant = []
         if not relevant:
             if not _TELECOM.search(q):
                 return decline("out_of_scope", retrieved=retrieved, provider_used=prov or "")
             if prov:
                 covered = sorted({c.meta.get("title", "") for c in getattr(self.retriever, "chunks", [])
                                   if c.meta.get("provider") == prov})
-                text = config.REFUSAL
+                text = f"I don't have {prov}'s official pages on this topic yet. " + help_links(prov) + "."
                 if covered:
-                    text += f"\n\nFor **{prov}**, the official pages I have cover: " + "; ".join(covered) + "."
-                else:
-                    text += f"\n\nI don't have any {prov}-specific official pages yet."
+                    text += f"\n\nFor **{prov}**, the official pages I do have cover: " + "; ".join(covered) + "."
                 return done(Result("decline", text, "provider_gap", retrieved=retrieved, provider_used=prov))
-            return decline("insufficient", retrieved=retrieved, provider_used="")
+            if general:
+                return done(Result("clarify", ASK_PROVIDER + "\n\n" + help_links(), "provider_missing",
+                                   retrieved=retrieved))
+            return done(Result("decline", config.REFUSAL + "\n\n" + help_links(), "insufficient",
+                               retrieved=retrieved))
 
         # 5. generation
         stage("Writing the answer")
@@ -337,7 +369,7 @@ class TeleAssist:
         llm_draft = None
         if config.use_llm():
             try:
-                llm_draft = generate_openai(q, prov or "Not specified", relevant)
+                llm_draft = generate_openai(q, prov or (GENERAL_NOTE if general else "Not specified"), relevant)
             except Exception as e:   # answer service down or rate-limited: fall back to quoting the source
                 print(f"[teleassist] LLM call failed, using extractive answer: {e!r}")
         if llm_draft is not None:
@@ -363,6 +395,8 @@ class TeleAssist:
         order = list(dict.fromkeys(valid))
         clean = re.sub(r"\[([A-Z0-9\-]+)\]", lambda m: f"[{order.index(m.group(1)) + 1}]"
                        if m.group(1) in order else "", clean)
-        clean = re.sub(r"(\[\d+\])(\s*\1)+", r"\1", clean)
-        return done(Result("answer", clean.strip(), "grounded", _sources_for(order, relevant, q),
+        clean = re.sub(r"(\[\d+\])(\s*\1)+", r"\1", clean).strip()
+        if general:
+            clean = "**General guidance from the operators' official pages:**\n\n" + clean + "\n\n" + ASK_PROVIDER
+        return done(Result("answer", clean, "general" if general else "grounded", _sources_for(order, relevant, q),
                            retrieved, prov or ""))
